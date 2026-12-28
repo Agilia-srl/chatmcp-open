@@ -8,7 +8,15 @@ It runs on your own machine, for one owner: one process, one Postgres database, 
 
 ## Quick start
 
-The easiest way is to give [INSTALL.md](INSTALL.md) to a coding agent: it is written for one, and says what only you can do. By hand:
+The easiest way is to let a coding agent do it. Open one on your server, such as Claude Code, and paste this:
+
+```text
+Install this WhatsApp MCP server on this machine for me, following the instructions in https://github.com/Agilia-srl/chatmcp-open/blob/main/INSTALL.md
+```
+
+[INSTALL.md](INSTALL.md) is written for agents: yours does the server part, and stops to tell you what only you can do, like logging in to Meta.
+
+By hand:
 
 1. Get a Linux server with Docker, and a domain that points to it. Meta delivers messages only to a public HTTPS address.
 2. Do the Meta part: create an app, add your number, create a system user token. Your own numbers need no App Review.
