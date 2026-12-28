@@ -9,6 +9,11 @@ import * as store from "./store.ts";
 
 const { phoneNumberIds, wabaId } = config.meta;
 
+/** The numbers in use. One taken out of the environment keeps its chats, and is read by naming it. */
+export async function active(): Promise<store.NumberRow[]> {
+  return (await store.numbers()).filter((row) => phoneNumberIds.includes(row.id));
+}
+
 /** At start: takes in the numbers in the environment, and lets go of the ones no longer there. */
 export async function loadNumbers(): Promise<void> {
   for (const id of phoneNumberIds) await store.addNumber(id, wabaId);
@@ -21,8 +26,8 @@ export async function loadNumbers(): Promise<void> {
 
 /** Checks each number with Meta and has its webhooks sent here. */
 export async function connectNumbers({ onlyMissing }: { onlyMissing: boolean }): Promise<void> {
-  for (const { id, status } of await store.numbers()) {
-    if (!phoneNumberIds.includes(id) || (onlyMissing && status === "CONNECTED")) continue;
+  for (const { id, status } of await active()) {
+    if (onlyMissing && status === "CONNECTED") continue;
     try {
       const info = await graph.phoneNumber(id);
       await graph.subscribeApp(wabaId);
@@ -58,18 +63,20 @@ export async function resolve(
   number: string | undefined,
   { connected }: { connected: boolean },
 ): Promise<store.NumberRow> {
-  const all = await store.numbers();
   let found: store.NumberRow | undefined;
   if (number) {
     const digits = number.replace(/\D/g, "");
-    found = all.find((row) => row.id === number || row.phone?.replace(/\D/g, "") === digits);
+    found = (await store.numbers()).find(
+      (row) => row.id === number || row.phone?.replace(/\D/g, "") === digits,
+    );
   } else {
-    const usable = connected ? all.filter((row) => row.status === "CONNECTED") : all;
+    const inUse = await active();
+    const usable = connected ? inUse.filter((row) => row.status === "CONNECTED") : inUse;
     if (usable.length > 1) {
       throw new Refusal("Several WhatsApp numbers are connected: say which one to use.");
     }
     // Only disconnected ones left: the check below says why.
-    found = usable[0] ?? all[0];
+    found = usable[0] ?? inUse[0];
   }
   if (!found) throw notFound();
   if (connected && found.status !== "CONNECTED") {

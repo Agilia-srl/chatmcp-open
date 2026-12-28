@@ -8,12 +8,15 @@ import { after, before, test } from "node:test";
 import { migrate, pool } from "../../src/db.ts";
 import { connectNumbers, loadNumbers } from "../../src/numbers.ts";
 import { startServer } from "../../src/server.ts";
+import { addNumber } from "../../src/store.ts";
 import { startWorker } from "../../src/worker.ts";
 import { connectAgent, until } from "../support/agent.ts";
 import { fakeMeta, inbound, sent, sign } from "../support/meta.ts";
 
 const BASE = env.PUBLIC_URL;
 const number = { numberId: env.META_PHONE_NUMBER_IDS, wabaId: env.META_WABA_ID };
+/** In the database from before, no longer in the environment. */
+const removed = { ...number, numberId: "100000000000009" };
 let agent: Awaited<ReturnType<typeof connectAgent>>;
 let stop: () => Promise<void>;
 
@@ -42,6 +45,7 @@ before(async () => {
   fakeMeta(env.META_ACCESS_TOKEN);
   await migrate();
   await migrate(); // A second start changes nothing.
+  await addNumber(removed.numberId, removed.wabaId);
   await loadNumbers();
   await connectNumbers({ onlyMissing: false });
   const worker = startWorker();
@@ -66,6 +70,8 @@ test("a forged webhook leaves nothing behind", async () => {
 
 test("a received message is read over MCP and answered within 24 hours", async () => {
   const body = inbound(number, "393330000001", { type: "text", text: { body: "Is it ready?" } });
+  const elsewhere = inbound(removed, "393330000004", { type: "text", text: { body: "Hello" } });
+  assert.equal((await deliver(elsewhere)).status, 200);
   assert.equal((await deliver(body)).status, 200);
   assert.equal((await deliver(body)).status, 200); // Meta delivers at least once.
   const { chat, messages } = await conversationWith("+39 333 000 0001");
@@ -74,6 +80,10 @@ test("a received message is read over MCP and answered within 24 hours", async (
     messages.map((message) => message.text),
     ["Is it ready?"],
   );
+
+  // Deliveries are processed in order: the one for the removed number came first.
+  const { rows } = await pool.query("select id from message where number_id = $1", [removed.numberId]);
+  assert.equal(rows.length, 0);
 
   const reply = await agent.call("send_message", { contact: "+39 333 000 0001", text: "Yes" });
   assert.equal(reply.refused, false, reply.text);

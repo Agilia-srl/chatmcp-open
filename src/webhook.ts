@@ -1,6 +1,7 @@
 // Meta's webhooks: each delivery is stored as received, then the worker turns it into chats
 // and messages. Meta delivers at least once and in no particular order, so every step keeps
 // the newest state whatever arrives first, and a delivery is applied whole or not at all.
+import { config } from "./config.ts";
 import { transaction, type Db } from "./db.ts";
 import { log } from "./log.ts";
 import { normalizeMessage, previewOf } from "./normalize.ts";
@@ -39,11 +40,10 @@ export async function processNextEvent(): Promise<boolean> {
       const event = await store.nextWebhookEvent(db);
       if (!event) return false;
       eventId = event.id;
-      const known = new Set((await store.numbers()).map((number) => number.id));
       for (const entry of list(obj(event.payload).entry)) {
         for (const change of list(entry.changes)) {
           const value = obj(change.value);
-          if (change.field === "messages") await onMessages(db, known, value);
+          if (change.field === "messages") await onMessages(db, value);
           if (change.field === "account_update") await onAccountUpdate(db, str(entry.id), value);
         }
       }
@@ -64,9 +64,9 @@ async function onAccountUpdate(db: Db, wabaId: string, value: Json): Promise<voi
   if (OFFBOARDING_EVENTS.has(event)) await store.markDisconnected(db, { wabaId }, event);
 }
 
-async function onMessages(db: Db, known: Set<string>, value: Json): Promise<void> {
+async function onMessages(db: Db, value: Json): Promise<void> {
   const numberId = str(obj(value.metadata).phone_number_id);
-  if (!known.has(numberId)) {
+  if (!config.meta.phoneNumberIds.includes(numberId)) {
     log.warn("[webhook] for a number not in META_PHONE_NUMBER_IDS", { numberId });
     return;
   }

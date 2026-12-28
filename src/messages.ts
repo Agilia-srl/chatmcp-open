@@ -4,7 +4,7 @@ import { pool } from "./db.ts";
 import { notFound, Refusal } from "./errors.ts";
 import { graph, refused } from "./graph.ts";
 import { previewOf } from "./normalize.ts";
-import { resolve } from "./numbers.ts";
+import { active, resolve } from "./numbers.ts";
 import * as store from "./store.ts";
 
 const REPLY_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -86,7 +86,7 @@ function waIdOf(contact: string): string {
 
 async function numbersIn(number: string | undefined): Promise<string[]> {
   if (number) return [(await resolve(number, { connected: false })).id];
-  return (await store.numbers()).map((row) => row.id);
+  return (await active()).map((row) => row.id);
 }
 
 const dateOf = (value: string | undefined) => (value ? new Date(value) : undefined);
