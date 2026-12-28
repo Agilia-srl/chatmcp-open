@@ -1,0 +1,134 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: chatmcp_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run test:db
+        env:
+          TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/chatmcp_test
+
+  # The installation of INSTALL.md, on a machine without Meta.
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - name: Write .env with throwaway values
+        run: |
+          cp .env.example .env
+          set_value() { sed -i "s|^$1=.*|$1=$2|" .env; grep -q "^$1=$2$" .env; }
+          # Caddy signs "localhost" with an authority of its own.
+          set_value DOMAIN localhost
+          for name in POSTGRES_PASSWORD MCP_TOKEN META_VERIFY_TOKEN META_APP_SECRET META_ACCESS_TOKEN MCP_URL_SECRET; do
+            value=$(openssl rand -hex 32)
+            echo "::add-mask::$value"
+            set_value "$name" "$value"
+          done
+          set_value META_WABA_ID 200000000000001
+          set_value META_PHONE_NUMBER_IDS 100000000000001
+          # The test never calls Meta: its address leads nowhere.
+          cat > docker-compose.override.yml <<'YAML'
+          services:
+            app:
+              extra_hosts:
+                - "graph.facebook.com:127.0.0.1"
+          YAML
+
+      - name: Build the image
+        run: docker compose build
+
+      - name: Refuse to start with a short MCP token
+        run: |
+          if docker compose run --rm --no-deps -e MCP_TOKEN=short app > refusal.txt 2>&1; then
+            echo "It started with a short token"; exit 1
+          fi
+          grep -q "MCP_TOKEN must be at least 32 characters" refusal.txt
+
+      - name: Start, waiting for the healthchecks
+        run: docker compose up -d --wait --wait-timeout 120
+
+      - name: Postgres isn't published
+        run: |
+          id=$(docker compose ps -q postgres)
+          test -n "$id"
+          published=$(docker inspect -f '{{range $port, $on := .NetworkSettings.Ports}}{{range $on}}{{.HostPort}}{{end}}{{end}}' "$id")
+          test -z "$published"
+
+      - name: Webhook in, message out over MCP, through Caddy
+        run: |
+          copied=
+          for _ in $(seq 15); do
+            if docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt caddy-root.crt; then copied=yes; break; fi
+            sleep 2
+          done
+          test "$copied" = yes
+          curl -sS --fail --retry 10 --retry-all-errors --cacert caddy-root.crt https://localhost/health
+          NODE_EXTRA_CA_CERTS="$PWD/caddy-root.crt" node --env-file=.env test/smoke.ts https://localhost
+
+      - name: Messages survive a restart
+        run: |
+          docker compose up -d --force-recreate --wait --wait-timeout 120
+          curl -sS --fail --retry 10 --retry-all-errors --cacert caddy-root.crt https://localhost/health
+          NODE_EXTRA_CA_CERTS="$PWD/caddy-root.crt" node --env-file=.env test/smoke.ts https://localhost --only-read
+
+      - name: No secret in the logs, not even when Caddy reports an error
+        run: |
+          secret=$(sed -n 's/^MCP_URL_SECRET=//p' .env)
+          docker compose stop app
+          status=$(curl -sk -o /dev/null -w '%{http_code}' "https://localhost/mcp/$secret")
+          test "$status" = 502
+          docker compose logs --no-color > logs.txt
+          grep -q '"logger":"http.log.error' logs.txt
+          for name in POSTGRES_PASSWORD MCP_TOKEN MCP_URL_SECRET META_VERIFY_TOKEN META_APP_SECRET META_ACCESS_TOKEN; do
+            value=$(sed -n "s/^$name=//p" .env)
+            test -n "$value"
+            if grep -qF "$value" logs.txt; then echo "$name is in the logs"; exit 1; fi
+          done
+
+      # Throwaway values, and masked above.
+      - name: Container logs
+        if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --no-color --tail 200

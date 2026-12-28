@@ -1,0 +1,15 @@
+{
+	log {
+		format filter {
+			wrap json
+			fields {
+				# Addresses can carry secrets: /mcp/<secret>, media links, Meta's verify token.
+				request>uri delete
+			}
+		}
+	}
+}
+
+{$DOMAIN} {
+	reverse_proxy app:3000
+}
