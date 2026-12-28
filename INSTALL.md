@@ -14,7 +14,7 @@ You are installing this server for its owner, who is a person. Follow the steps 
 
 **Never do these:**
 
-- print, repeat or ask for a secret in the chat. Every value under "Made up here" and "From Meta" in `.env` is one, except the two ids. The owner writes Meta's secrets into `.env` in an editor. Don't run `cat .env` or `docker compose config`: both show them;
+- print, repeat or ask for a secret in the chat. Every value under "Made up here" and "From Meta" in `.env` is one, except the two ids, and so is `MCP_URL_SECRET`. The owner writes Meta's secrets into `.env` in an editor. Don't run `cat .env` or `docker compose config`: both show them;
 - commit `.env`, or copy it off the machine;
 - open Postgres or port 3000 to the internet;
 - run `docker compose down -v` or delete a volume: that erases every conversation;

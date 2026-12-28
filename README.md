@@ -20,10 +20,15 @@ The easiest way is to give [INSTALL.md](INSTALL.md) to a coding agent: it is wri
    ```sh
    git clone https://github.com/Agilia-srl/chatmcp-open.git && cd chatmcp-open
    cp .env.example .env    # every value is explained there and in INSTALL.md
+   docker compose build
+   docker compose run --rm --no-deps app node src/register.ts    # once: puts your number on the Cloud API
    docker compose up -d --wait
    ```
 
-4. Enter `https://YOUR_DOMAIN/webhook` and your verify token in Meta's webhook form.
+4. Enter `https://YOUR_DOMAIN/webhook` and your verify token in Meta's webhook form, and subscribe to the fields `messages` and `account_update`.
+5. Publish the Meta app: until then, messages from real people may not arrive.
+
+Steps 5, 7 and 8 of [INSTALL.md](INSTALL.md) have the details.
 
 `docker-compose.yml` runs the server, Postgres and Caddy, which gets the HTTPS certificate. If you already have a reverse proxy, leave `COMPOSE_PROFILES` empty and point yours to `127.0.0.1:3000`.
 
@@ -69,7 +74,7 @@ This is less safe: an address ends up in browser histories, screenshots and the 
 | `create_template` | Submits a template for Meta's review |
 | `delete_template` | Deletes a template in every language |
 
-Groups and calls are not available.
+Groups and calls are not available. Messages from people who hide their phone number behind a WhatsApp username are skipped for now, with a warning in the log.
 
 ## Self-hosted or hosted
 
