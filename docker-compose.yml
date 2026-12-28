@@ -37,7 +37,8 @@ services:
     volumes:
       - postgres:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "chatmcp", "-d", "chatmcp"]
+      # Over TCP: while it sets up the first time, Postgres answers on its socket only.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "chatmcp", "-d", "chatmcp"]
       interval: 5s
       timeout: 5s
       retries: 10
